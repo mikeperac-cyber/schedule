@@ -8,7 +8,13 @@ import 'ui/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await localNotifier.setup(appName: 'Lesson Scheduler');
+  var reminders = true;
+  try {
+    await localNotifier.setup(appName: 'Lesson Scheduler');
+  } catch (e) {
+    reminders = false; // Notifications are a nicety; run without them.
+    debugPrint('Reminders disabled: $e');
+  }
   final ScheduleStore store;
   try {
     store = ScheduleStore(await JsonStorage.openDefault());
@@ -18,7 +24,7 @@ Future<void> main() async {
     runApp(MaterialApp(home: Scaffold(body: Center(child: SelectableText('Could not open your data file:\n$e')))));
     return;
   }
-  ReminderService(store).start();
+  if (reminders) ReminderService(store).start();
   runApp(LessonApp(store: store));
 }
 
