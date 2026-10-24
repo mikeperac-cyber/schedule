@@ -73,8 +73,8 @@ class _HomePageState extends State<HomePage> {
                       controller: _events,
                       // MonthView passes these callbacks Object?-typed events, hence the cast in _edit.
                       monthViewBuilders: MonthViewBuilders(
-                        onCellTap: (events, date) =>
-                            events.isEmpty ? _add(DateTime(date.year, date.month, date.day, 18)) : _edit(events.first),
+                        // Tile taps hit onEventTap first, so a cell tap is always "new lesson".
+                        onCellTap: (_, date) => _add(DateTime(date.year, date.month, date.day, 18)),
                         onEventTap: (e, _) => _edit(e),
                       ),
                     ),
