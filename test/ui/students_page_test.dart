@@ -8,6 +8,8 @@ import 'package:lesson_scheduler/schedule_store.dart';
 import 'package:lesson_scheduler/storage.dart';
 import 'package:lesson_scheduler/ui/students_page.dart';
 
+import '../failing_storage.dart';
+
 void main() {
   late Directory dir;
   late ScheduleStore store;
@@ -80,6 +82,57 @@ void main() {
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(find.text('Name is required'), findsOneWidget);
+    expect(store.students, isEmpty);
+  });
+
+  testWidgets('empty list explains how to add a student', (t) async {
+    await show(t);
+    expect(find.text('No students yet — click + to add one'), findsOneWidget);
+  });
+
+  testWidgets('rows show the expand arrow and button tooltips', (t) async {
+    await seed(t);
+    await show(t);
+    expect(find.byIcon(Icons.expand_more), findsOneWidget);
+    expect(find.byTooltip('Edit'), findsOneWidget);
+    expect(find.byTooltip('Delete'), findsOneWidget);
+  });
+
+  testWidgets('a failed save shows a message and leaves the lesson unpaid', (t) async {
+    final fs = FailingStorage(File('${dir.path}/fail.json'));
+    store = ScheduleStore(fs, now: () => DateTime(2026, 10, 24, 12));
+    await seed(t);
+    fs.fail = true;
+    await show(t);
+    await t.tap(find.text('Ayşe'));
+    await t.pumpAndSettle();
+    await tapAndWait(t, find.byType(Checkbox));
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(store.lessons.single.paid, isFalse);
+  });
+
+  testWidgets('student dialog rejects NaN price', (t) async {
+    await show(t);
+    await t.tap(find.byIcon(Icons.add));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextFormField, 'Name'), 'Bob');
+    await t.enterText(find.widgetWithText(TextFormField, 'Default price'), 'NaN');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.text('Enter a valid price'), findsOneWidget);
+    expect(store.students, isEmpty);
+  });
+
+  testWidgets('student dialog shows a failed save and stays open', (t) async {
+    final fs = FailingStorage(File('${dir.path}/fail.json'))..fail = true;
+    store = ScheduleStore(fs);
+    await show(t);
+    await t.tap(find.byIcon(Icons.add));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextFormField, 'Name'), 'Bob');
+    await tapAndWait(t, find.text('Save'));
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(find.text('Add student'), findsOneWidget);
     expect(store.students, isEmpty);
   });
 }

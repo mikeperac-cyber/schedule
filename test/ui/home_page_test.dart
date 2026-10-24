@@ -43,4 +43,18 @@ void main() {
     expect(find.text('New lesson'), findsOneWidget);
     expect(find.text('Delete'), findsNothing);
   });
+
+  testWidgets('month view fits the whole month in the window', (t) async {
+    final dir = (await t.runAsync(() => Directory.systemTemp.createTemp("home_ui")))!;
+    addTearDown(() => dir.delete(recursive: true));
+    final store = ScheduleStore(JsonStorage(File('${dir.path}/data.json')));
+    await t.binding.setSurfaceSize(const Size(1200, 900));
+    await t.pumpWidget(MaterialApp(home: HomePage(store: store)));
+    await t.pumpAndSettle();
+    final n = DateTime.now();
+    // The month's last day sits in the bottom row; it must be built and on screen.
+    final last = t.getRect(find.text('${DateUtils.getDaysInMonth(n.year, n.month)}').last);
+    expect(last.top, greaterThan(600));
+    expect(last.bottom, lessThan(900));
+  });
 }

@@ -7,6 +7,8 @@ import 'package:lesson_scheduler/schedule_store.dart';
 import 'package:lesson_scheduler/storage.dart';
 import 'package:lesson_scheduler/ui/lesson_dialog.dart';
 
+import '../failing_storage.dart';
+
 void main() {
   late Directory dir;
   late ScheduleStore store;
@@ -18,10 +20,11 @@ void main() {
   });
   tearDown(() => dir.delete(recursive: true));
 
-  Future<void> open(WidgetTester t, DateTime start) async {
+  Future<void> open(WidgetTester t, DateTime? start, {Lesson? existing}) async {
     await t.pumpWidget(MaterialApp(
       home: Builder(
-        builder: (c) => TextButton(onPressed: () => showLessonDialog(c, store, start: start), child: const Text('open')),
+        builder: (c) =>
+            TextButton(onPressed: () => showLessonDialog(c, store, start: start, existing: existing), child: const Text('open')),
       ),
     ));
     await t.tap(find.text('open'));
@@ -72,5 +75,52 @@ void main() {
     await tapAndWait(t, 'Save');
     await tapAndWait(t, 'Save anyway');
     expect(store.lessons.length, 2);
+  });
+
+  testWidgets('deleting a single lesson asks first; cancel keeps it', (t) async {
+    await seedClash(t);
+    await open(t, null, existing: store.lessons.single);
+    expect(find.text('500.00'), findsOneWidget);
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    expect(find.text('Delete this lesson?'), findsOneWidget);
+    await tapAndWait(t, 'Cancel');
+    expect(store.lessons.length, 1);
+    expect(find.text('Edit lesson'), findsOneWidget);
+    await t.tap(find.text('Delete'));
+    await t.pumpAndSettle();
+    await t.runAsync(() async {
+      await t.tap(find.widgetWithText(FilledButton, 'Delete'));
+      // The confirm dialog only finishes popping (resuming the handler) as frames are pumped.
+      for (var i = 0; i < 10; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    await t.pumpAndSettle();
+    expect(store.lessons, isEmpty);
+  });
+
+  testWidgets('a failed save shows the error and keeps the dialog open', (t) async {
+    final fs = FailingStorage(File('${dir.path}/fail.json'));
+    store = ScheduleStore(fs);
+    await t.runAsync(() => store.upsertStudent(Student(id: 's1', name: 'Ayşe', defaultPrice: 500)));
+    fs.fail = true;
+    await open(t, DateTime(2026, 10, 27, 18));
+    await pickAyse(t);
+    expect(find.text('500.00'), findsOneWidget);
+    await tapAndWait(t, 'Save');
+    expect(find.textContaining('Could not save'), findsOneWidget);
+    expect(find.text('New lesson'), findsOneWidget);
+    expect(store.lessons, isEmpty);
+  });
+
+  testWidgets('NaN price is rejected', (t) async {
+    await open(t, DateTime(2026, 10, 27, 18));
+    await pickAyse(t);
+    await t.enterText(find.widgetWithText(TextField, 'Price'), 'NaN');
+    await tapAndWait(t, 'Save');
+    expect(find.text('Enter a valid price'), findsOneWidget);
+    expect(store.lessons, isEmpty);
   });
 }

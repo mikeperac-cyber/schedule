@@ -34,12 +34,13 @@ class _LessonDialogState extends State<_LessonDialog> {
   late TimeOfDay _time = TimeOfDay.fromDateTime(_date);
   late final _duration = TextEditingController(
       text: '${widget.existing == null ? 60 : widget.existing!.end.difference(widget.existing!.start).inMinutes}');
-  late final _price = TextEditingController(text: widget.existing == null ? '' : '${widget.existing!.price}');
+  late final _price = TextEditingController(text: widget.existing?.price.toStringAsFixed(2) ?? '');
   late final _notes = TextEditingController(text: widget.existing?.notes ?? '');
   late bool _paid = widget.existing?.paid ?? false;
   bool _repeat = false;
   DateTime? _until;
   String? _error;
+  bool _saving = false;
 
   bool get _isNew => widget.existing == null;
 
@@ -73,10 +74,10 @@ class _LessonDialogState extends State<_LessonDialog> {
 
   Future<void> _save() async {
     final minutes = int.tryParse(_duration.text.trim());
-    final price = double.tryParse(_price.text.trim().replaceAll(',', '.'));
+    final price = parsePrice(_price.text);
     if (_studentId == null) return setState(() => _error = 'Choose a student');
     if (minutes == null || minutes <= 0) return setState(() => _error = 'Duration must be a positive number of minutes');
-    if (price == null || price < 0) return setState(() => _error = 'Enter a valid price');
+    if (price == null) return setState(() => _error = 'Enter a valid price');
     final start = _start;
     final old = widget.existing;
     final lesson = Lesson(
@@ -96,22 +97,48 @@ class _LessonDialogState extends State<_LessonDialog> {
       scope = await _askScope('Save');
       if (scope == null) return;
     }
-    if (_isNew) {
-      _repeat ? await widget.store.addWeeklySeries(lesson, until: _until) : await widget.store.upsertLesson(lesson);
-    } else if (scope != null) {
-      await widget.store.updateLessonInSeries(lesson, scope);
-    } else {
-      await widget.store.upsertLesson(lesson);
-    }
-    if (mounted) Navigator.pop(context);
+    await _store(() => _isNew
+        ? _repeat
+            ? widget.store.addWeeklySeries(lesson, until: _until)
+            : widget.store.upsertLesson(lesson)
+        : scope != null
+            ? widget.store.updateLessonInSeries(lesson, scope)
+            : widget.store.upsertLesson(lesson));
   }
+
+  /// Runs a store change; closes on success, otherwise shows the error and stays open.
+  Future<void> _store(Future<void> Function() change) async {
+    if (_saving) return; // a second click before the button greys out
+    setState(() => _saving = true);
+    try {
+      await change();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not save: $e');
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<bool> _confirmDelete() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Delete this lesson?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+          ],
+        ),
+      ) ??
+      false;
 
   Future<void> _delete() async {
     final l = widget.existing!;
-    final scope = l.seriesId == null ? SeriesScope.thisOnly : await _askScope('Delete');
+    // The series scope prompt doubles as confirmation.
+    final scope = l.seriesId == null ? (await _confirmDelete() ? SeriesScope.thisOnly : null) : await _askScope('Delete');
     if (scope == null) return;
-    await widget.store.deleteLesson(l, scope);
-    if (mounted) Navigator.pop(context);
+    await _store(() => widget.store.deleteLesson(l, scope));
   }
 
   Future<void> _pickDate({required bool forUntil}) async {
@@ -155,7 +182,7 @@ class _LessonDialogState extends State<_LessonDialog> {
               items: [for (final s in students) DropdownMenuItem(value: s.id, child: Text(s.name))],
               onChanged: (id) => setState(() {
                 _studentId = id;
-                _price.text = '${widget.store.studentById(id!)!.defaultPrice}';
+                _price.text = widget.store.studentById(id!)!.defaultPrice.toStringAsFixed(2);
               }),
             ),
             const SizedBox(height: 8),
@@ -205,7 +232,7 @@ class _LessonDialogState extends State<_LessonDialog> {
       actions: [
         if (!_isNew) TextButton(onPressed: _delete, child: const Text('Delete')),
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close')),
-        FilledButton(onPressed: _save, child: const Text('Save')),
+        FilledButton(onPressed: _saving ? null : _save, child: const Text('Save')),
       ],
     );
   }

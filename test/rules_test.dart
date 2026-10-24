@@ -39,4 +39,12 @@ void main() {
     ];
     expect(owedBy('s1', all, now), 500.0);
   });
+
+  test('parsePrice accepts finite non-negative numbers only', () {
+    for (final bad in ['NaN', '-5', 'Infinity', '-Infinity', '', 'abc']) {
+      expect(parsePrice(bad), isNull, reason: bad);
+    }
+    expect(parsePrice(' 500,50 '), 500.5);
+    expect(parsePrice('0'), 0);
+  });
 }

@@ -70,13 +70,19 @@ class _HomePageState extends State<HomePage> {
                       onDateTap: _add,
                       onEventTap: (events, _) => _edit(events.first),
                     )
-                  : MonthView<Lesson>(
-                      controller: _events,
-                      // MonthView passes these callbacks Object?-typed events, hence the cast in _edit.
-                      monthViewBuilders: MonthViewBuilders(
-                        // Tile taps hit onEventTap first, so a cell tap is always "new lesson".
-                        onCellTap: (_, date) => _add(DateTime(date.year, date.month, date.day, 18)),
-                        onEventTap: (e, _) => _edit(e),
+                  // MonthView sizes cells from the screen width unless told the real width.
+                  : LayoutBuilder(
+                      builder: (context, box) => MonthView<Lesson>(
+                        controller: _events,
+                        width: box.maxWidth,
+                        // Rows share the height left under the header, so the whole month is visible.
+                        monthViewStyle: const MonthViewStyle(useAvailableVerticalSpace: true),
+                        // MonthView passes these callbacks Object?-typed events, hence the cast in _edit.
+                        monthViewBuilders: MonthViewBuilders(
+                          // Tile taps hit onEventTap first, so a cell tap is always "new lesson".
+                          onCellTap: (_, date) => _add(DateTime(date.year, date.month, date.day, 18)),
+                          onEventTap: (e, _) => _edit(e),
+                        ),
                       ),
                     ),
             ),

@@ -22,3 +22,9 @@ List<Lesson> dueReminders(Iterable<Lesson> all, DateTime now, Set<String> alread
 double owedBy(String studentId, Iterable<Lesson> all, DateTime now) => all
     .where((l) => l.studentId == studentId && !l.paid && !l.start.isAfter(now))
     .fold(0.0, (sum, l) => sum + l.price);
+
+/// Parses a typed price ("500,50" or "500.50"); null unless finite and not negative.
+double? parsePrice(String text) {
+  final v = double.tryParse(text.trim().replaceAll(',', '.'));
+  return v != null && v.isFinite && v >= 0 ? v : null;
+}

@@ -12,6 +12,14 @@ class StudentsPage extends StatelessWidget {
   final ScheduleStore store;
   const StudentsPage({super.key, required this.store});
 
+  static Future<void> _orSnack(BuildContext context, Future<void> Function() save) async {
+    try {
+      await save();
+    } catch (e) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save: $e')));
+    }
+  }
+
   Future<void> _delete(BuildContext context, Student s) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -23,10 +31,10 @@ class StudentsPage extends StatelessWidget {
         ],
       ),
     );
-    if (ok == true) await store.deleteStudent(s.id);
+    if (ok == true && context.mounted) await _orSnack(context, () => store.deleteStudent(s.id));
   }
 
-  Future<void> _markPaid(Lesson l) => store.upsertLesson(Lesson(
+  Future<void> _markPaid(BuildContext context, Lesson l) => _orSnack(context, () => store.upsertLesson(Lesson(
         id: l.id,
         studentId: l.studentId,
         start: l.start,
@@ -35,7 +43,7 @@ class StudentsPage extends StatelessWidget {
         paid: true,
         notes: l.notes,
         seriesId: l.seriesId,
-      ));
+      )));
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -47,6 +55,7 @@ class StudentsPage extends StatelessWidget {
           listenable: store,
           builder: (context, _) {
             final now = store.now();
+            if (store.students.isEmpty) return const Center(child: Text('No students yet — click + to add one'));
             return ListView(children: [
               for (final s in store.students)
                 _row(context, s, owedBy(s.id, store.lessons, now), [
@@ -62,16 +71,18 @@ class StudentsPage extends StatelessWidget {
         key: ValueKey(s.id),
         title: Text(s.name),
         subtitle: Text(s.phone),
+        // Leading arrow, since the custom trailing row replaces the default one.
+        controlAffinity: ListTileControlAffinity.leading,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           Text('Owed: ${_money.format(owed)}', style: owed > 0 ? const TextStyle(color: Colors.red) : null),
-          IconButton(icon: const Icon(Icons.edit), onPressed: () => _StudentDialog.show(context, store, existing: s)),
-          IconButton(icon: const Icon(Icons.delete), onPressed: () => _delete(context, s)),
+          IconButton(icon: const Icon(Icons.edit), tooltip: 'Edit', onPressed: () => _StudentDialog.show(context, store, existing: s)),
+          IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete', onPressed: () => _delete(context, s)),
         ]),
         children: [
           for (final l in unpaid)
             CheckboxListTile(
               value: false,
-              onChanged: (_) => _markPaid(l),
+              onChanged: (_) => _markPaid(context, l),
               title: Text('${DateFormat('d MMM y, HH:mm').format(l.start)} · ${_money.format(l.price)}'),
             ),
         ],
@@ -96,6 +107,7 @@ class _StudentDialogState extends State<_StudentDialog> {
   late final _phone = TextEditingController(text: widget.existing?.phone);
   late final _price = TextEditingController(text: (widget.existing?.defaultPrice ?? 0).toStringAsFixed(2));
   late final _notes = TextEditingController(text: widget.existing?.notes);
+  String? _error;
 
   @override
   void dispose() {
@@ -107,13 +119,18 @@ class _StudentDialogState extends State<_StudentDialog> {
 
   Future<void> _save() async {
     if (!_form.currentState!.validate()) return;
-    await widget.store.upsertStudent(Student(
-      id: widget.existing?.id ?? const Uuid().v4(),
-      name: _name.text.trim(),
-      phone: _phone.text.trim(),
-      notes: _notes.text.trim(),
-      defaultPrice: double.parse(_price.text.trim()),
-    ));
+    try {
+      await widget.store.upsertStudent(Student(
+        id: widget.existing?.id ?? const Uuid().v4(),
+        name: _name.text.trim(),
+        phone: _phone.text.trim(),
+        notes: _notes.text.trim(),
+        defaultPrice: parsePrice(_price.text)!,
+      ));
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not save: $e');
+      return;
+    }
     if (mounted) Navigator.pop(context);
   }
 
@@ -135,9 +152,10 @@ class _StudentDialogState extends State<_StudentDialog> {
                 controller: _price,
                 decoration: const InputDecoration(labelText: 'Default price'),
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                validator: (v) => double.tryParse(v?.trim() ?? '') == null ? 'Enter a number' : null,
+                validator: (v) => parsePrice(v ?? '') == null ? 'Enter a valid price' : null,
               ),
               TextFormField(controller: _notes, decoration: const InputDecoration(labelText: 'Notes')),
+              if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ]),
           ),
         ),
