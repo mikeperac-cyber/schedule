@@ -1,13 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:local_notifier/local_notifier.dart';
 
+import 'reminder_service.dart';
 import 'schedule_store.dart';
 import 'storage.dart';
 import 'ui/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = ScheduleStore(await JsonStorage.openDefault());
-  await store.load();
+  await localNotifier.setup(appName: 'Lesson Scheduler');
+  final ScheduleStore store;
+  try {
+    store = ScheduleStore(await JsonStorage.openDefault());
+    await store.load();
+  } catch (e) {
+    // Show the error instead of the normal UI so nothing can save over the data file.
+    runApp(MaterialApp(home: Scaffold(body: Center(child: SelectableText('Could not open your data file:\n$e')))));
+    return;
+  }
+  ReminderService(store).start();
   runApp(LessonApp(store: store));
 }
 
