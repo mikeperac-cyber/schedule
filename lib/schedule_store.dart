@@ -15,6 +15,7 @@ class ScheduleStore extends ChangeNotifier {
   final List<Student> _students = [];
   final List<Lesson> _lessons = [];
   final Map<String, SeriesInfo> _series = {};
+  Future<void> _pending = Future.value();
 
   ScheduleStore(this.storage, {this.now = DateTime.now});
 
@@ -41,73 +42,88 @@ class ScheduleStore extends ChangeNotifier {
     _students..clear()..addAll(d.students);
     _lessons..clear()..addAll(d.lessons);
     _series..clear()..addAll(d.series);
-    topUpSeries();
-    await _commit();
-  }
-
-  Future<void> _commit() async {
-    await storage.save(ScheduleData(students: _students, lessons: _lessons, series: _series));
+    // Saving only when something changed keeps data.json.bak one real edit behind.
+    if (topUpSeries() || storage.restoredFromBackup) return _commit(() {});
     notifyListeners();
   }
 
-  Future<void> upsertStudent(Student s) async {
-    final i = _students.indexWhere((x) => x.id == s.id);
-    i < 0 ? _students.add(s) : _students[i] = s;
-    await _commit();
+  /// Applies [change] and saves, one at a time; if the save fails the change is rolled back and the error rethrown.
+  Future<void> _commit(void Function() change) {
+    final run = _pending.then((_) async {
+      final students = [..._students], lessons = [..._lessons];
+      final series = {for (final e in _series.entries) e.key: SeriesInfo(until: e.value.until, generatedThrough: e.value.generatedThrough)};
+      change();
+      try {
+        await storage.save(ScheduleData(students: _students, lessons: _lessons, series: _series));
+      } catch (_) {
+        _students..clear()..addAll(students);
+        _lessons..clear()..addAll(lessons);
+        _series..clear()..addAll(series);
+        rethrow;
+      } finally {
+        notifyListeners();
+      }
+    });
+    _pending = run.catchError((_) {});
+    return run;
   }
 
-  Future<void> deleteStudent(String id) async {
-    _students.removeWhere((s) => s.id == id);
-    _lessons.removeWhere((l) => l.studentId == id);
-    await _commit();
-  }
+  Future<void> upsertStudent(Student s) => _commit(() {
+        final i = _students.indexWhere((x) => x.id == s.id);
+        i < 0 ? _students.add(s) : _students[i] = s;
+      });
 
-  Future<void> upsertLesson(Lesson l) async {
+  Future<void> deleteStudent(String id) => _commit(() {
+        _students.removeWhere((s) => s.id == id);
+        _lessons.removeWhere((l) => l.studentId == id);
+      });
+
+  Future<void> upsertLesson(Lesson l) => _commit(() => _upsertLesson(l));
+
+  void _upsertLesson(Lesson l) {
     final i = _lessons.indexWhere((x) => x.id == l.id);
     i < 0 ? _lessons.add(l) : _lessons[i] = l;
-    await _commit();
   }
 
-  Future<void> addWeeklySeries(Lesson template, {DateTime? until}) async {
-    final sid = const Uuid().v4();
-    _series[sid] = SeriesInfo(until: until, generatedThrough: template.start);
-    _lessons.add(_copy(template, id: template.id, seriesId: sid));
-    topUpSeries();
-    await _commit();
-  }
+  /// [until] is the last day of the series (inclusive).
+  Future<void> addWeeklySeries(Lesson template, {DateTime? until}) => _commit(() {
+        final sid = const Uuid().v4();
+        _series[sid] = SeriesInfo(until: until == null ? null : DateTime(until.year, until.month, until.day, 23, 59), generatedThrough: template.start);
+        _lessons.add(_copy(template, id: template.id, seriesId: sid));
+        topUpSeries();
+      });
 
-  Future<void> updateLessonInSeries(Lesson edited, SeriesScope scope) async {
-    final i = _lessons.indexWhere((x) => x.id == edited.id);
-    final sid = i < 0 ? null : _lessons[i].seriesId;
-    if (sid == null || scope == SeriesScope.thisOnly) return upsertLesson(edited);
-    final original = _lessons[i];
-    final delta = edited.start.difference(original.start);
-    final length = edited.end.difference(edited.start);
-    for (var k = 0; k < _lessons.length; k++) {
-      final l = _lessons[k];
-      if (l.seriesId != sid || l.start.isBefore(original.start)) continue;
-      final start = l.start.add(delta);
-      _lessons[k] = _copy(l, start: start, end: start.add(length), studentId: edited.studentId, price: edited.price, notes: edited.notes);
-    }
-    _lessons[_lessons.indexWhere((x) => x.id == edited.id)] = _copy(edited, seriesId: sid);
-    _series[sid]!.generatedThrough = _series[sid]!.generatedThrough.add(delta);
-    await _commit();
-  }
+  Future<void> updateLessonInSeries(Lesson edited, SeriesScope scope) => _commit(() {
+        final i = _lessons.indexWhere((x) => x.id == edited.id);
+        final sid = i < 0 ? null : _lessons[i].seriesId;
+        if (sid == null || scope == SeriesScope.thisOnly) return _upsertLesson(edited);
+        final original = _lessons[i];
+        final delta = edited.start.difference(original.start);
+        final length = edited.end.difference(edited.start);
+        for (var k = 0; k < _lessons.length; k++) {
+          final l = _lessons[k];
+          if (l.seriesId != sid || l.start.isBefore(original.start)) continue;
+          final start = l.start.add(delta);
+          _lessons[k] = _copy(l, start: start, end: start.add(length), studentId: edited.studentId, price: edited.price, notes: edited.notes);
+        }
+        _lessons[_lessons.indexWhere((x) => x.id == edited.id)] = _copy(edited, seriesId: sid);
+        _series[sid]!.generatedThrough = _series[sid]!.generatedThrough.add(delta);
+      });
 
-  Future<void> deleteLesson(Lesson l, SeriesScope scope) async {
-    final sid = l.seriesId;
-    if (sid == null || scope == SeriesScope.thisOnly) {
-      _lessons.removeWhere((x) => x.id == l.id);
-    } else {
-      _lessons.removeWhere((x) => x.seriesId == sid && !x.start.isBefore(l.start));
-      _series[sid]?.until = l.start.subtract(const Duration(minutes: 1));
-    }
-    await _commit();
-  }
+  Future<void> deleteLesson(Lesson l, SeriesScope scope) => _commit(() {
+        final sid = l.seriesId;
+        if (sid == null || scope == SeriesScope.thisOnly) {
+          _lessons.removeWhere((x) => x.id == l.id);
+        } else {
+          _lessons.removeWhere((x) => x.seriesId == sid && !x.start.isBefore(l.start));
+          _series[sid]?.until = l.start.subtract(const Duration(minutes: 1));
+        }
+      });
 
-  /// Generates missing weekly occurrences up to 16 weeks ahead. Does not save; callers commit.
-  void topUpSeries() {
+  /// Generates missing weekly occurrences up to 16 weeks ahead; true if any were added. Does not save; callers commit.
+  bool topUpSeries() {
     final horizon = _horizon;
+    var added = false;
     for (final e in _series.entries) {
       final mine = _lessons.where((l) => l.seriesId == e.key);
       if (mine.isEmpty) continue;
@@ -119,8 +135,10 @@ class ScheduleStore extends ChangeNotifier {
       for (final s in weeklyOccurrences(first, limit)) {
         _lessons.add(_copy(latest, id: const Uuid().v4(), start: s, end: s.add(latest.end.difference(latest.start)), paid: false));
         info.generatedThrough = s;
+        added = true;
       }
     }
+    return added;
   }
 
   // New object each time so Lesson's end-after-start check always runs.

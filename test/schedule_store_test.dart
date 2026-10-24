@@ -5,6 +5,8 @@ import 'package:lesson_scheduler/models.dart';
 import 'package:lesson_scheduler/schedule_store.dart';
 import 'package:lesson_scheduler/storage.dart';
 
+import 'failing_storage.dart';
+
 void main() {
   late Directory dir;
   late File file;
@@ -106,6 +108,54 @@ void main() {
     await s.deleteStudent('s1');
     expect(s.lessons.length, 1);
     expect(s.lessons.every((l) => s.studentById(l.studentId) != null), isTrue);
+  });
+
+  test('load with nothing to top up leaves the backup alone', () async {
+    await withSeries();
+    final bak = File('${file.path}.bak').readAsStringSync();
+    await open();
+    expect(File('${file.path}.bak').readAsStringSync(), bak);
+  });
+
+  test('corrupt data file is restored from backup and written back', () async {
+    final s = await open();
+    await s.upsertStudent(Student(id: 's1', name: 'Ann'));
+    await s.upsertStudent(Student(id: 's2', name: 'Bob')); // .bak now holds Ann
+    file.writeAsStringSync('{not json');
+    final again = await open();
+    expect(again.students.single.name, 'Ann');
+    expect(again.loadWarning, contains('backup'));
+    expect((await open()).students.single.name, 'Ann');
+  });
+
+  test('failed save surfaces the error and leaves the store unchanged', () async {
+    final fs = FailingStorage(file);
+    final s = ScheduleStore(fs, now: () => now);
+    await s.load();
+    await s.upsertStudent(Student(id: 's1', name: 'Ann'));
+    fs.fail = true;
+    await expectLater(s.addWeeklySeries(template()), throwsA(isA<FileSystemException>()));
+    expect(s.lessons, isEmpty);
+    fs.fail = false;
+    await s.addWeeklySeries(template());
+    expect(s.lessons.length, 16);
+  });
+
+  test('concurrent saves all persist', () async {
+    final s = await open();
+    await s.upsertStudent(Student(id: 's1', name: 'Ann'));
+    await Future.wait([
+      for (var i = 0; i < 5; i++)
+        s.upsertLesson(Lesson(id: 'c$i', studentId: 's1', start: DateTime(2026, 11, 1 + i, 10), end: DateTime(2026, 11, 1 + i, 11), price: 1)),
+    ]);
+    expect((await open()).lessons.length, 5);
+  });
+
+  test('series until a date includes the lesson on that date', () async {
+    final s = await open();
+    await s.upsertStudent(Student(id: 's1', name: 'Ann'));
+    await s.addWeeklySeries(template(), until: DateTime(2026, 11, 10));
+    expect(s.lessons.map((l) => l.start.day), [27, 3, 10]);
   });
 
   test('changes persist', () async {
