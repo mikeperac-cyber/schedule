@@ -37,6 +37,7 @@ class ScheduleData {
 class JsonStorage {
   final File file;
   String? loadWarning;
+  bool restoredFromBackup = false;
 
   JsonStorage(this.file);
 
@@ -50,42 +51,75 @@ class JsonStorage {
   Future<ScheduleData> load() async {
     if (!await file.exists()) return ScheduleData(students: [], lessons: []);
     try {
-      final j = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      return ScheduleData(
-        students: [for (final s in j['students'] as List) Student.fromJson(s as Map<String, dynamic>)],
-        lessons: [for (final l in j['lessons'] as List) Lesson.fromJson(l as Map<String, dynamic>)],
-        series: {
-          for (final e in (j['series'] as Map<String, dynamic>? ?? {}).entries)
-            e.key: SeriesInfo.fromJson(e.value as Map<String, dynamic>),
-        },
-      );
-    } on FormatException catch (e) {
-      return _quarantine(e);
-    } on TypeError catch (e) {
-      return _quarantine(e);
-    } on ArgumentError catch (e) {
+      return await _read(file);
+    } catch (e) {
+      if (!_isBadData(e)) rethrow;
       return _quarantine(e);
     }
   }
 
-  // Move the bad file aside so the next save cannot overwrite it.
+  static bool _isBadData(Object e) => e is FormatException || e is TypeError || e is ArgumentError;
+
+  // utf8.decode (not readAsString) so bad bytes raise FormatException.
+  Future<ScheduleData> _read(File f) async {
+    final j = jsonDecode(utf8.decode(await f.readAsBytes())) as Map<String, dynamic>;
+    return ScheduleData(
+      students: [for (final s in j['students'] as List) Student.fromJson(s as Map<String, dynamic>)],
+      lessons: [for (final l in j['lessons'] as List) Lesson.fromJson(l as Map<String, dynamic>)],
+      series: {
+        for (final e in (j['series'] as Map<String, dynamic>? ?? {}).entries)
+          e.key: SeriesInfo.fromJson(e.value as Map<String, dynamic>),
+      },
+    );
+  }
+
+  String _aside(String prefix, String stamp) => '${file.parent.path}${Platform.pathSeparator}$prefix-$stamp.json';
+
+  // Move the bad file aside so the next save cannot overwrite it, then fall back to the backup.
   Future<ScheduleData> _quarantine(Object error) async {
     final stamp = DateTime.now().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
-    final moved = '${file.parent.path}${Platform.pathSeparator}data.corrupt-$stamp.json';
+    final moved = _aside('data.corrupt', stamp);
     await file.rename(moved);
-    loadWarning = 'Could not read the data file ($error). It was saved as $moved and a fresh schedule was started.';
+    final bak = File('${file.path}.bak');
+    if (await bak.exists()) {
+      try {
+        final d = await _read(bak);
+        restoredFromBackup = true;
+        loadWarning = 'Could not read the data file ($error). It was saved as $moved and your schedule was restored from the backup (${bak.path}).';
+        return d;
+      } catch (e) {
+        if (!_isBadData(e)) rethrow;
+      }
+      // Later saves overwrite .bak, so keep a copy of it too.
+      final bakMoved = _aside('data.bak-corrupt', stamp);
+      await bak.copy(bakMoved);
+      loadWarning = 'Could not read the data file ($error) or its backup. They were saved as $moved and $bakMoved and a fresh schedule was started.';
+    } else {
+      loadWarning = 'Could not read the data file ($error). It was saved as $moved and a fresh schedule was started.';
+    }
     return ScheduleData(students: [], lessons: []);
   }
 
   Future<void> save(ScheduleData d) async {
     final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode({
-      'version': 1,
-      'students': d.students.map((s) => s.toJson()).toList(),
-      'lessons': d.lessons.map((l) => l.toJson()).toList(),
-      'series': d.series.map((k, v) => MapEntry(k, v.toJson())),
-    }));
+    await tmp.writeAsString(
+        jsonEncode({
+          'version': 1,
+          'students': d.students.map((s) => s.toJson()).toList(),
+          'lessons': d.lessons.map((l) => l.toJson()).toList(),
+          'series': d.series.map((k, v) => MapEntry(k, v.toJson())),
+        }),
+        flush: true);
     if (await file.exists()) await file.copy('${file.path}.bak');
-    await tmp.rename(file.path);
+    // OneDrive can briefly lock the file, so retry the rename a few times.
+    for (var retries = 3;; retries--) {
+      try {
+        await tmp.rename(file.path);
+        return;
+      } on FileSystemException {
+        if (retries == 0) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    }
   }
 }

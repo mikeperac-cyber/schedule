@@ -59,4 +59,38 @@ void main() {
     expect(s.loadWarning, contains(moved.uri.pathSegments.last));
     expect(moved.readAsStringSync(), '{not json');
   });
+
+  File movedFile(String prefix) => dir.listSync().whereType<File>().singleWhere((f) => f.path.contains(prefix));
+
+  test('corrupt file with a good .bak restores the backup', () async {
+    await JsonStorage(File('${file.path}.bak')).save(sample('Backup'));
+    file.writeAsStringSync('{not json');
+    final s = JsonStorage(file);
+    final d = await s.load();
+    expect(d.students.single.name, 'Backup');
+    expect(s.restoredFromBackup, isTrue);
+    expect(s.loadWarning, contains('backup'));
+    expect(s.loadWarning, contains(movedFile('data.corrupt-').uri.pathSegments.last));
+  });
+
+  test('corrupt file and corrupt .bak are both preserved', () async {
+    file.writeAsStringSync('{not json');
+    File('${file.path}.bak').writeAsStringSync('bad bak');
+    final s = JsonStorage(file);
+    final d = await s.load();
+    expect(d.students, isEmpty);
+    expect(s.restoredFromBackup, isFalse);
+    expect(movedFile('data.corrupt-').readAsStringSync(), '{not json');
+    expect(movedFile('data.bak-corrupt-').readAsStringSync(), 'bad bak');
+    expect(s.loadWarning, contains(movedFile('data.bak-corrupt-').uri.pathSegments.last));
+  });
+
+  test('invalid UTF-8 is quarantined', () async {
+    file.writeAsBytesSync([0x7b, 0xff, 0xfe, 0x7d]);
+    final s = JsonStorage(file);
+    final d = await s.load();
+    expect(d.students, isEmpty);
+    expect(s.loadWarning, isNotNull);
+    expect(movedFile('data.corrupt-').readAsBytesSync(), [0x7b, 0xff, 0xfe, 0x7d]);
+  });
 }
