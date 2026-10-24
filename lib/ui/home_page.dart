@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import '../schedule_store.dart';
 import 'lesson_dialog.dart';
+import 'students_page.dart';
 
 class HomePage extends StatefulWidget {
   final ScheduleStore store;
@@ -99,7 +100,7 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
           const VerticalDivider(width: 1),
-          Expanded(child: _tab == 0 ? _calendar() : const Center(child: Text('Students'))),
+          Expanded(child: _tab == 0 ? _calendar() : StudentsPage(store: store)),
         ]),
       ),
     );

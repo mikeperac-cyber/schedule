@@ -1,0 +1,149 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+import 'package:uuid/uuid.dart';
+
+import '../models.dart';
+import '../rules.dart';
+import '../schedule_store.dart';
+
+final _money = NumberFormat.currency(symbol: '₺', decimalDigits: 2);
+
+class StudentsPage extends StatelessWidget {
+  final ScheduleStore store;
+  const StudentsPage({super.key, required this.store});
+
+  Future<void> _delete(BuildContext context, Student s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text('Delete ${s.name} and their ${store.lessonCountFor(s.id)} lessons?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) await store.deleteStudent(s.id);
+  }
+
+  Future<void> _markPaid(Lesson l) => store.upsertLesson(Lesson(
+        id: l.id,
+        studentId: l.studentId,
+        start: l.start,
+        end: l.end,
+        price: l.price,
+        paid: true,
+        notes: l.notes,
+        seriesId: l.seriesId,
+      ));
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        floatingActionButton: FloatingActionButton(
+          onPressed: () => _StudentDialog.show(context, store),
+          child: const Icon(Icons.add),
+        ),
+        body: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) {
+            final now = store.now();
+            return ListView(children: [
+              for (final s in store.students)
+                _row(context, s, owedBy(s.id, store.lessons, now), [
+                  for (final l in store.lessons)
+                    if (l.studentId == s.id && !l.paid && !l.start.isAfter(now)) l,
+                ]),
+            ]);
+          },
+        ),
+      );
+
+  Widget _row(BuildContext context, Student s, double owed, List<Lesson> unpaid) => ExpansionTile(
+        key: ValueKey(s.id),
+        title: Text(s.name),
+        subtitle: Text(s.phone),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('Owed: ${_money.format(owed)}', style: owed > 0 ? const TextStyle(color: Colors.red) : null),
+          IconButton(icon: const Icon(Icons.edit), onPressed: () => _StudentDialog.show(context, store, existing: s)),
+          IconButton(icon: const Icon(Icons.delete), onPressed: () => _delete(context, s)),
+        ]),
+        children: [
+          for (final l in unpaid)
+            CheckboxListTile(
+              value: false,
+              onChanged: (_) => _markPaid(l),
+              title: Text('${DateFormat('d MMM y, HH:mm').format(l.start)} · ${_money.format(l.price)}'),
+            ),
+        ],
+      );
+}
+
+class _StudentDialog extends StatefulWidget {
+  final ScheduleStore store;
+  final Student? existing;
+  const _StudentDialog(this.store, this.existing);
+
+  static Future<void> show(BuildContext context, ScheduleStore store, {Student? existing}) =>
+      showDialog<void>(context: context, builder: (_) => _StudentDialog(store, existing));
+
+  @override
+  State<_StudentDialog> createState() => _StudentDialogState();
+}
+
+class _StudentDialogState extends State<_StudentDialog> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.existing?.name);
+  late final _phone = TextEditingController(text: widget.existing?.phone);
+  late final _price = TextEditingController(text: (widget.existing?.defaultPrice ?? 0).toStringAsFixed(2));
+  late final _notes = TextEditingController(text: widget.existing?.notes);
+
+  @override
+  void dispose() {
+    for (final c in [_name, _phone, _price, _notes]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    await widget.store.upsertStudent(Student(
+      id: widget.existing?.id ?? const Uuid().v4(),
+      name: _name.text.trim(),
+      phone: _phone.text.trim(),
+      notes: _notes.text.trim(),
+      defaultPrice: double.parse(_price.text.trim()),
+    ));
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.existing == null ? 'Add student' : 'Edit student'),
+        content: Form(
+          key: _form,
+          child: SizedBox(
+            width: 360,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Name'),
+                validator: (v) => v == null || v.trim().isEmpty ? 'Name is required' : null,
+              ),
+              TextFormField(controller: _phone, decoration: const InputDecoration(labelText: 'Phone')),
+              TextFormField(
+                controller: _price,
+                decoration: const InputDecoration(labelText: 'Default price'),
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                validator: (v) => double.tryParse(v?.trim() ?? '') == null ? 'Enter a number' : null,
+              ),
+              TextFormField(controller: _notes, decoration: const InputDecoration(labelText: 'Notes')),
+            ]),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _save, child: const Text('Save')),
+        ],
+      );
+}
