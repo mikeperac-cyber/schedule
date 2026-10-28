@@ -36,7 +36,12 @@ class LessonApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Lesson Scheduler',
-      theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo), useMaterial3: true),
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
+        useMaterial3: true,
+        // Desktop app: tighter spacing fits more of the calendar on screen.
+        visualDensity: VisualDensity.compact,
+      ),
       home: Builder(builder: (context) {
         final warning = store.loadWarning;
         if (warning != null) {

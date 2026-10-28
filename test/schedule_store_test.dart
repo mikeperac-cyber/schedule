@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lesson_scheduler/models.dart';
 import 'package:lesson_scheduler/schedule_store.dart';
 import 'package:lesson_scheduler/storage.dart';
+import 'package:lesson_scheduler/student_colors.dart';
 
 import 'failing_storage.dart';
 
@@ -29,7 +30,7 @@ void main() {
 
   Future<ScheduleStore> withSeries() async {
     final s = await open();
-    await s.upsertStudent(Student(id: 's1', name: 'Ann'));
+    await s.upsertStudent(Student(id: 's1', name: 'Ann', color: studentColorPalette[0]));
     await s.addWeeklySeries(template());
     return s;
   }
@@ -108,6 +109,27 @@ void main() {
     await s.deleteStudent('s1');
     expect(s.lessons.length, 1);
     expect(s.lessons.every((l) => s.studentById(l.studentId) != null), isTrue);
+  });
+
+  test('load gives students without a color the next palette color', () async {
+    await JsonStorage(file).save(ScheduleData(students: [
+      Student(id: 's1', name: 'Ann'),
+      Student(id: 's2', name: 'Bob'),
+    ], lessons: []));
+    final s = await open();
+    expect(s.students.map((x) => x.color), [studentColorPalette[0], studentColorPalette[1]]);
+    expect((await open()).students.map((x) => x.color),
+        [studentColorPalette[0], studentColorPalette[1]]);
+  });
+
+  test('load keeps existing colors when filling in missing ones', () async {
+    await JsonStorage(file).save(ScheduleData(students: [
+      Student(id: 's1', name: 'Ann', color: studentColorPalette[2]),
+      Student(id: 's2', name: 'Bob'),
+    ], lessons: []));
+    final s = await open();
+    expect(s.students[0].color, studentColorPalette[2]);
+    expect(s.students[1].color, studentColorPalette[0]);
   });
 
   test('load with nothing to top up leaves the backup alone', () async {

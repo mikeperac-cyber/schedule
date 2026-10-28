@@ -35,6 +35,15 @@ void main() {
     expect(r.defaultPrice, 500);
   });
 
+  test('student json roundtrip keeps color', () {
+    final s = Student(id: 's1', name: 'Ann', color: 0xFF1976D2);
+    expect(Student.fromJson(s.toJson()).color, 0xFF1976D2);
+  });
+
+  test('student json without color loads null', () {
+    expect(Student.fromJson({'id': 's1', 'name': 'Ann'}).color, isNull);
+  });
+
   test('lesson end before start throws', () {
     final t = DateTime(2026, 10, 27, 18);
     expect(

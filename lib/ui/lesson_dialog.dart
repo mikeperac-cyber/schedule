@@ -5,13 +5,16 @@ import 'package:uuid/uuid.dart';
 import '../models.dart';
 import '../rules.dart';
 import '../schedule_store.dart';
+import 'student_color_ui.dart';
 
 /// Opens the add/edit lesson dialog. [onAddStudent] is called when there are no students yet.
+/// [presetStudentId] pre-selects a student (and their default price), e.g. from the students page.
 Future<void> showLessonDialog(BuildContext c, ScheduleStore store,
-    {Lesson? existing, DateTime? start, VoidCallback? onAddStudent}) {
+    {Lesson? existing, DateTime? start, String? presetStudentId, VoidCallback? onAddStudent}) {
   return showDialog<void>(
     context: c,
-    builder: (_) => _LessonDialog(store: store, existing: existing, start: start, onAddStudent: onAddStudent),
+    builder: (_) => _LessonDialog(
+        store: store, existing: existing, start: start, presetStudentId: presetStudentId, onAddStudent: onAddStudent),
   );
 }
 
@@ -21,20 +24,26 @@ class _LessonDialog extends StatefulWidget {
   final ScheduleStore store;
   final Lesson? existing;
   final DateTime? start;
+  final String? presetStudentId;
   final VoidCallback? onAddStudent;
-  const _LessonDialog({required this.store, this.existing, this.start, this.onAddStudent});
+  const _LessonDialog(
+      {required this.store, this.existing, this.start, this.presetStudentId, this.onAddStudent});
 
   @override
   State<_LessonDialog> createState() => _LessonDialogState();
 }
 
 class _LessonDialogState extends State<_LessonDialog> {
-  late String? _studentId = widget.existing?.studentId;
+  late String? _studentId = widget.existing?.studentId ?? widget.presetStudentId;
   late DateTime _date = widget.existing?.start ?? widget.start ?? DateTime.now();
   late TimeOfDay _time = TimeOfDay.fromDateTime(_date);
   late final _duration = TextEditingController(
       text: '${widget.existing == null ? 60 : widget.existing!.end.difference(widget.existing!.start).inMinutes}');
-  late final _price = TextEditingController(text: widget.existing?.price.toStringAsFixed(2) ?? '');
+  late final _price = TextEditingController(
+      text: widget.existing?.price.toStringAsFixed(2) ??
+          (widget.presetStudentId == null
+              ? ''
+              : (widget.store.studentById(widget.presetStudentId!)?.defaultPrice ?? 0).toStringAsFixed(2)));
   late final _notes = TextEditingController(text: widget.existing?.notes ?? '');
   late bool _paid = widget.existing?.paid ?? false;
   bool _repeat = false;
@@ -179,7 +188,17 @@ class _LessonDialogState extends State<_LessonDialog> {
             DropdownButtonFormField<String>(
               initialValue: _studentId,
               decoration: const InputDecoration(labelText: 'Student'),
-              items: [for (final s in students) DropdownMenuItem(value: s.id, child: Text(s.name))],
+              items: [
+                for (final s in students)
+                  DropdownMenuItem(
+                    value: s.id,
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      StudentColorDot(key: ValueKey('lesson-student-dot-${s.id}'), student: s, size: 10),
+                      const SizedBox(width: 8),
+                      Text(s.name),
+                    ]),
+                  ),
+              ],
               onChanged: (id) => setState(() {
                 _studentId = id;
                 _price.text = widget.store.studentById(id!)!.defaultPrice.toStringAsFixed(2);
@@ -198,6 +217,17 @@ class _LessonDialogState extends State<_LessonDialog> {
               ),
             ]),
             TextField(controller: _duration, decoration: const InputDecoration(labelText: 'Duration (minutes)')),
+            // Quick picks for the common lesson lengths.
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final m in const [30, 45, 60, 90])
+                ChoiceChip(
+                  label: Text('$m min'),
+                  visualDensity: VisualDensity.compact,
+                  selected: _duration.text.trim() == '$m',
+                  onSelected: (_) => setState(() => _duration.text = '$m'),
+                ),
+            ]),
+            const SizedBox(height: 8),
             TextField(controller: _price, decoration: const InputDecoration(labelText: 'Price', prefixText: '₺ ')),
             TextField(controller: _notes, decoration: const InputDecoration(labelText: 'Notes')),
             CheckboxListTile(

@@ -4,6 +4,7 @@ class Student {
   String phone;
   String notes;
   double defaultPrice;
+  int? color;
 
   Student({
     required this.id,
@@ -11,6 +12,7 @@ class Student {
     this.phone = '',
     this.notes = '',
     this.defaultPrice = 0,
+    this.color,
   }) {
     if (name.trim().isEmpty) throw ArgumentError('Student name must not be blank');
   }
@@ -21,6 +23,7 @@ class Student {
         'phone': phone,
         'notes': notes,
         'defaultPrice': defaultPrice,
+        'color': color,
       };
 
   factory Student.fromJson(Map<String, dynamic> j) => Student(
@@ -29,6 +32,7 @@ class Student {
         phone: j['phone'] as String? ?? '',
         notes: j['notes'] as String? ?? '',
         defaultPrice: (j['defaultPrice'] as num? ?? 0).toDouble(),
+        color: (j['color'] as num?)?.toInt(),
       );
 }
 

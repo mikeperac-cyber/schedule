@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import 'models.dart';
 import 'recurrence.dart';
 import 'storage.dart';
+import 'student_colors.dart';
 
 enum SeriesScope { thisOnly, thisAndFollowing }
 
@@ -43,8 +44,30 @@ class ScheduleStore extends ChangeNotifier {
     _lessons..clear()..addAll(d.lessons);
     _series..clear()..addAll(d.series);
     // Saving only when something changed keeps data.json.bak one real edit behind.
-    if (topUpSeries() || storage.restoredFromBackup) return _commit(() {});
+    final toppedUp = topUpSeries();
+    final colored = _assignMissingColors();
+    if (toppedUp || colored || storage.restoredFromBackup) return _commit(() {});
     notifyListeners();
+  }
+
+  /// Gives students saved before colors existed the next unused palette color.
+  bool _assignMissingColors() {
+    final used = {for (final s in _students) if (s.color != null) s.color!};
+    var next = 0;
+    var changed = false;
+    for (final s in _students) {
+      if (s.color != null) continue;
+      var color = studentColorPalette[next % studentColorPalette.length];
+      for (var tries = 0; tries < studentColorPalette.length && used.contains(color); tries++) {
+        next++;
+        color = studentColorPalette[next % studentColorPalette.length];
+      }
+      s.color = color;
+      used.add(color);
+      next++;
+      changed = true;
+    }
+    return changed;
   }
 
   /// Applies [change] and saves, one at a time; if the save fails the change is rolled back and the error rethrown.

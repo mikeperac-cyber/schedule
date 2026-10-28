@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lesson_scheduler/models.dart';
 import 'package:lesson_scheduler/schedule_store.dart';
 import 'package:lesson_scheduler/storage.dart';
+import 'package:lesson_scheduler/student_colors.dart';
+import 'package:lesson_scheduler/ui/student_color_ui.dart';
 import 'package:lesson_scheduler/ui/students_page.dart';
 
 import '../failing_storage.dart';
@@ -21,7 +23,8 @@ void main() {
   tearDown(() => dir.delete(recursive: true));
 
   Future<void> seed(WidgetTester t) => t.runAsync(() async {
-        await store.upsertStudent(Student(id: 's1', name: 'Ayşe', phone: '555', defaultPrice: 500));
+        await store.upsertStudent(
+            Student(id: 's1', name: 'Ayşe', phone: '555', defaultPrice: 500, color: studentColorPalette[3]));
         await store.upsertLesson(Lesson(
             id: 'l1', studentId: 's1', start: DateTime(2026, 10, 20, 18), end: DateTime(2026, 10, 20, 19), price: 500));
       });
@@ -94,8 +97,60 @@ void main() {
     await seed(t);
     await show(t);
     expect(find.byIcon(Icons.expand_more), findsOneWidget);
+    expect(find.byTooltip('Schedule lesson'), findsOneWidget);
     expect(find.byTooltip('Edit'), findsOneWidget);
     expect(find.byTooltip('Delete'), findsOneWidget);
+  });
+
+  testWidgets('schedule button opens the lesson dialog pre-filled with the student', (t) async {
+    await seed(t);
+    await show(t);
+    await t.tap(find.byTooltip('Schedule lesson'));
+    await t.pumpAndSettle();
+    expect(find.text('New lesson'), findsOneWidget);
+    // The student is pre-selected and their default price is already in the price field.
+    expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('Ayşe')), findsOneWidget);
+    expect(find.text('500.00'), findsOneWidget);
+  });
+
+  testWidgets('row shows the next upcoming lesson', (t) async {
+    await seed(t);
+    await t.runAsync(() => store.upsertLesson(Lesson(
+        id: 'l2', studentId: 's1', start: DateTime(2026, 10, 30, 18), end: DateTime(2026, 10, 30, 19), price: 500)));
+    await show(t);
+    expect(find.textContaining('Next: 30 Oct 18:00'), findsOneWidget);
+    await t.tap(find.text('Ayşe'));
+    await t.pumpAndSettle();
+    expect(find.text('Upcoming lessons'), findsOneWidget);
+  });
+
+  testWidgets('row shows the student color dot', (t) async {
+    await seed(t);
+    await show(t);
+    final dot = t.widget<StudentColorDot>(find.byKey(const ValueKey('student-dot-s1')));
+    expect(dot.student?.color, studentColorPalette[3]);
+  });
+
+  testWidgets('dialog requires choosing a color', (t) async {
+    await show(t);
+    await t.tap(find.byIcon(Icons.add));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextFormField, 'Name'), 'Bob');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.text('Choose a color'), findsOneWidget);
+    expect(store.students, isEmpty);
+  });
+
+  testWidgets('dialog saves the chosen color', (t) async {
+    await show(t);
+    await t.tap(find.byIcon(Icons.add));
+    await t.pumpAndSettle();
+    await t.enterText(find.widgetWithText(TextFormField, 'Name'), 'Bob');
+    await t.tap(find.byKey(ValueKey('student-color-${studentColorPalette[4]}')));
+    await t.pumpAndSettle();
+    await tapAndWait(t, find.text('Save'));
+    expect(store.students.single.color, studentColorPalette[4]);
   });
 
   testWidgets('a failed save shows a message and leaves the lesson unpaid', (t) async {
@@ -130,6 +185,8 @@ void main() {
     await t.tap(find.byIcon(Icons.add));
     await t.pumpAndSettle();
     await t.enterText(find.widgetWithText(TextFormField, 'Name'), 'Bob');
+    await t.tap(find.byKey(ValueKey('student-color-${studentColorPalette[0]}')));
+    await t.pumpAndSettle();
     await tapAndWait(t, find.text('Save'));
     expect(find.textContaining('Could not save'), findsOneWidget);
     expect(find.text('Add student'), findsOneWidget);
