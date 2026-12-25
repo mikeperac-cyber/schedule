@@ -63,6 +63,9 @@ class JsonStorage {
   // utf8.decode (not readAsString) so bad bytes raise FormatException.
   Future<ScheduleData> _read(File f) async {
     final j = jsonDecode(utf8.decode(await f.readAsBytes())) as Map<String, dynamic>;
+    // Tolerate files written before the version field existed; reject unknown versions.
+    final version = j['version'];
+    if (version != null && version != 1) throw FormatException('Unsupported data version: $version');
     return ScheduleData(
       students: [for (final s in j['students'] as List) Student.fromJson(s as Map<String, dynamic>)],
       lessons: [for (final l in j['lessons'] as List) Lesson.fromJson(l as Map<String, dynamic>)],
@@ -92,7 +95,11 @@ class JsonStorage {
       }
       // Later saves overwrite .bak, so keep a copy of it too.
       final bakMoved = _aside('data.bak-corrupt', stamp);
-      await bak.copy(bakMoved);
+      try {
+        await bak.copy(bakMoved);
+      } catch (_) {
+        // The .bak was unreadable; nothing more we can preserve.
+      }
       loadWarning = 'Could not read the data file ($error) or its backup. They were saved as $moved and $bakMoved and a fresh schedule was started.';
     } else {
       loadWarning = 'Could not read the data file ($error). It was saved as $moved and a fresh schedule was started.';
@@ -117,7 +124,13 @@ class JsonStorage {
         await tmp.rename(file.path);
         return;
       } on FileSystemException {
-        if (retries == 0) rethrow;
+        if (retries == 0) {
+          // Give up: remove the temp file so it does not linger.
+          try {
+            await tmp.delete();
+          } catch (_) {}
+          rethrow;
+        }
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
     }

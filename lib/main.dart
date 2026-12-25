@@ -21,7 +21,7 @@ Future<void> main() async {
     await store.load();
   } catch (e) {
     // Show the error instead of the normal UI so nothing can save over the data file.
-    runApp(MaterialApp(home: Scaffold(body: Center(child: SelectableText('Could not open your data file:\n$e')))));
+    runApp(_errorApp('$e'));
     return;
   }
   if (reminders) ReminderService(store).start();
@@ -44,15 +44,48 @@ class LessonApp extends StatelessWidget {
       ),
       home: Builder(builder: (context) {
         final warning = store.loadWarning;
-        if (warning != null) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(warning), duration: const Duration(seconds: 10)));
-            }
-          });
-        }
+        if (warning != null) return _LoadWarningHost(store: store, child: HomePage(store: store));
         return HomePage(store: store);
       }),
     );
   }
 }
+
+class _LoadWarningHost extends StatefulWidget {
+  final ScheduleStore store;
+  final Widget child;
+  const _LoadWarningHost({required this.store, required this.child});
+  @override
+  State<_LoadWarningHost> createState() => _LoadWarningHostState();
+}
+
+class _LoadWarningHostState extends State<_LoadWarningHost> {
+  @override
+  void initState() {
+    super.initState();
+    final warning = widget.store.loadWarning;
+    if (warning != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(warning), duration: const Duration(seconds: 10)),
+          );
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+Widget _errorApp(String message) => MaterialApp(
+      title: 'Lesson Scheduler',
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
+        useMaterial3: true,
+      ),
+      home: Scaffold(
+        body: Center(child: SelectableText('Could not open your data file:\n$message')),
+      ),
+    );

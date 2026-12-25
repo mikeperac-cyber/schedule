@@ -93,4 +93,13 @@ void main() {
     expect(s.loadWarning, isNotNull);
     expect(movedFile('data.corrupt-').readAsBytesSync(), [0x7b, 0xff, 0xfe, 0x7d]);
   });
+
+  test('unknown version is quarantined', () async {
+    file.writeAsStringSync('{"version": 2}');
+    final s = JsonStorage(file);
+    final d = await s.load();
+    expect(d.students, isEmpty);
+    expect(d.lessons, isEmpty);
+    expect(s.loadWarning, isNotNull);
+  });
 }

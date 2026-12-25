@@ -1,0 +1,2 @@
+- User wants the project hosted on a remote: "create a repo and push everything". The push destination (GitHub URL, other host) must be confirmed before pushing, since creating a remote repo is a visible external action. Confidence: 0.7
+- User wants all identified fixes implemented in one pass (e.g. replying "let's do them all") rather than asking for a subset. Confidence: 0.8

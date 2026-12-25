@@ -57,7 +57,7 @@ class _HomePageState extends State<HomePage> {
       showLessonDialog(context, store, existing: e.event as Lesson, onAddStudent: () => setState(() => _tab = 1));
 
   void _goToday() {
-    final now = DateTime.now();
+    final now = store.now();
     switch (_view) {
       case 1:
         _weekKey.currentState?.jumpToWeek(now);

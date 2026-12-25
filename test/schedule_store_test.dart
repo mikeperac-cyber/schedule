@@ -186,4 +186,22 @@ void main() {
     expect(again.students.single.name, 'Ann');
     expect(again.lessons.map((l) => l.start), s.lessons.map((l) => l.start));
   });
+
+  test('deleting a student also drops their weekly series', () async {
+    final s = await withSeries();
+    await s.deleteStudent('s1');
+    expect(s.lessons, isEmpty);
+    final raw = File('${file.path}').readAsStringSync();
+    expect(raw, isNot(contains('seriesId')));
+  });
+
+  test('load drops series entries without lessons', () async {
+    await JsonStorage(file).save(ScheduleData(students: [], lessons: [], series: {
+      's1': SeriesInfo(generatedThrough: DateTime(2026, 1, 1)),
+    }));
+    final s = await open();
+    expect(s.lessons, isEmpty);
+    final raw = File('${file.path}').readAsStringSync();
+    expect(raw, isNot(contains('s1')));
+  });
 }

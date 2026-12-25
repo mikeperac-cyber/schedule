@@ -92,16 +92,21 @@ class StudentsPage extends StatelessWidget {
         ].join('  ·  ')),
         // Leading arrow, since the custom trailing row replaces the default one.
         controlAffinity: ListTileControlAffinity.leading,
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('Owed: ${_money.format(owed)}', style: owed > 0 ? const TextStyle(color: Colors.red) : null),
-          IconButton(
-            icon: const Icon(Icons.event_available),
-            tooltip: 'Schedule lesson',
-            onPressed: () => showLessonDialog(context, store, presetStudentId: s.id),
-          ),
-          IconButton(icon: const Icon(Icons.edit), tooltip: 'Edit', onPressed: () => _StudentDialog.show(context, store, existing: s)),
-          IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete', onPressed: () => _delete(context, s)),
-        ]),
+        trailing: Wrap(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            Text('Owed: ${_money.format(owed)}', style: owed > 0 ? const TextStyle(color: Colors.red) : null),
+            IconButton(
+              icon: const Icon(Icons.event_available),
+              tooltip: 'Schedule lesson',
+              onPressed: () => showLessonDialog(context, store, presetStudentId: s.id),
+            ),
+            IconButton(icon: const Icon(Icons.edit), tooltip: 'Edit', onPressed: () => _StudentDialog.show(context, store, existing: s)),
+            IconButton(icon: const Icon(Icons.delete), tooltip: 'Delete', onPressed: () => _delete(context, s)),
+          ],
+        ),
         children: [
           if (unpaid.isEmpty && upcoming.isEmpty)
             const Padding(padding: EdgeInsets.all(16), child: Text('No lessons yet — use the schedule button to add one.')),
@@ -109,7 +114,7 @@ class StudentsPage extends StatelessWidget {
             const Padding(padding: EdgeInsets.fromLTRB(16, 8, 16, 0), child: Text('Unpaid (past lessons)')),
           for (final l in unpaid)
             CheckboxListTile(
-              value: false,
+              value: l.paid,
               onChanged: (_) => _markPaid(context, l),
               title: Text('${DateFormat('d MMM y, HH:mm').format(l.start)} · ${_money.format(l.price)}'),
             ),

@@ -46,7 +46,8 @@ class ScheduleStore extends ChangeNotifier {
     // Saving only when something changed keeps data.json.bak one real edit behind.
     final toppedUp = topUpSeries();
     final colored = _assignMissingColors();
-    if (toppedUp || colored || storage.restoredFromBackup) return _commit(() {});
+    final pruned = _pruneEmptySeries();
+    if (toppedUp || colored || pruned || storage.restoredFromBackup) return _commit(() {});
     notifyListeners();
   }
 
@@ -62,12 +63,28 @@ class ScheduleStore extends ChangeNotifier {
         next++;
         color = studentColorPalette[next % studentColorPalette.length];
       }
+      if (used.contains(color)) {
+        // Palette exhausted; reuse the first color rather than duplicating one.
+        color = studentColorPalette.first;
+      }
       s.color = color;
       used.add(color);
       next++;
       changed = true;
     }
     return changed;
+  }
+
+  /// Drops series that no longer have any lessons (e.g. after deleting a student).
+  bool _pruneEmptySeries() {
+    var removed = false;
+    for (final sid in _series.keys.toList()) {
+      if (!_lessons.any((l) => l.seriesId == sid)) {
+        _series.remove(sid);
+        removed = true;
+      }
+    }
+    return removed;
   }
 
   /// Applies [change] and saves, one at a time; if the save fails the change is rolled back and the error rethrown.
@@ -99,6 +116,7 @@ class ScheduleStore extends ChangeNotifier {
   Future<void> deleteStudent(String id) => _commit(() {
         _students.removeWhere((s) => s.id == id);
         _lessons.removeWhere((l) => l.studentId == id);
+        _pruneEmptySeries();
       });
 
   Future<void> upsertLesson(Lesson l) => _commit(() => _upsertLesson(l));
@@ -141,6 +159,7 @@ class ScheduleStore extends ChangeNotifier {
           _lessons.removeWhere((x) => x.seriesId == sid && !x.start.isBefore(l.start));
           _series[sid]?.until = l.start.subtract(const Duration(minutes: 1));
         }
+        _pruneEmptySeries();
       });
 
   /// Generates missing weekly occurrences up to 16 weeks ahead; true if any were added. Does not save; callers commit.
